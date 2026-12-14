@@ -39,12 +39,27 @@ pub fn build(b: *std.Build) void {
     });
 
     if (with_benchmark) {
-        const translate_c = b.addTranslateC(.{
-            .root_source_file = b.path("src/include/elimac.h"),
-            .target = target,
-            .optimize = optimize,
-        });
-        translate_c.addIncludePath(b.path("src/include"));
+        const elimac_h = b.path("src/include/elimac.h");
+        const elimac_c_mod = if (@hasDecl(std.Build, "addTranslateC")) c: {
+            const translate_c = b.addTranslateC(.{
+                .root_source_file = elimac_h,
+                .target = target,
+                .optimize = optimize,
+            });
+            translate_c.addIncludePath(b.path("src/include"));
+            break :c translate_c.createModule();
+        } else c: {
+            const dep = b.dependency("translate_c", .{});
+            const translate_c = b.lazyImport(@This(), "translate_c") orelse return;
+            const translator: translate_c.Translator = .init(b, dep, .{
+                .c_source_file = elimac_h,
+                .target = target,
+                .optimize = optimize,
+                .default_init = true,
+            });
+            translator.addIncludePath(b.path("src/include"));
+            break :c translator.mod;
+        };
 
         const benchmark = b.addExecutable(.{
             .name = "benchmark",
@@ -53,7 +68,7 @@ pub fn build(b: *std.Build) void {
                 .target = target,
                 .optimize = optimize,
                 .imports = &.{
-                    .{ .name = "elimac", .module = translate_c.createModule() },
+                    .{ .name = "elimac", .module = elimac_c_mod },
                 },
             }),
         });
